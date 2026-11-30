@@ -1,88 +1,113 @@
-# Pedidos360 · Frontend
+# Pedidos360 · Backend (microservicios)
 
-Frontend del sistema **Pedidos360**, desarrollado para la asignatura **DSY1107 Desarrollo Cloud Native I**.
+Backend del sistema **Pedidos360** — asignatura **DSY1107 Desarrollo Cloud Native I** (EFT).
 
-## Sobre el proyecto
+Solución distribuida basada en microservicios Spring Boot, integrada con:
+**Microsoft Entra ID** (IDaaS), **API Manager**, **clúster RabbitMQ** (2 nodos) y **arquitectura Kafka** (3 ZooKeeper + 3 brokers).
 
-Pedidos360 es un sistema para gestionar pedidos. Este repositorio es la **página web** que usa el usuario: desde aquí inicia sesión con su cuenta de Microsoft, ve la lista de pedidos y crea pedidos nuevos.
-
-El sistema completo tiene tres partes:
-
-- **Este frontend**, hecho en Angular.
-- **Un backend** en Spring Boot, que guarda los pedidos y usa RabbitMQ para hacer tareas en segundo plano (avisos, tickets y comprobantes).
-- **Microsoft Entra ID**, que se encarga del inicio de sesión y entrega un token que prueba quién es el usuario.
+## Arquitectura
 
 ```
-Usuario
-  │
-  ▼
-Frontend (Angular) ──► inicia sesión en Microsoft Entra ID
-  │                       y recibe un token
-  │
-  └── envía el token en cada petición
-          │
-          ▼
-     API Gateway ──► Backend Pedidos360 ──► RabbitMQ
+Frontend Angular ──login OIDC──► Microsoft Entra ID (tenant) ──► JWT
+       │
+       │  Authorization: Bearer <JWT>
+       ▼
+  API Manager (valida JWT) ──► backend Pedidos360 (:8081) ──► PostgreSQL cloud
+                                     │                │
+                     RabbitMQ (topic)│                │Kafka (pedidos-eventos)
+                                     ▼                ▼
+             ┌──────── pedidos.topic ────────┐   ms-auditoria (:8097) / ms-reporteria (:8096)
+             │ pedido.*      pedido.creado   │          │
+             ▼               ▼          ▼    │          └──► pedidos-metricas
+     notificaciones.queue  tickets  documentos
+             │ (nack)        │          │
+             └──── pedidos.dlx (direct) ────► 3 DLQ ──► DeadLetterConsumer (log)
+
+  ms-rabbit-admin (:8099)  -> administra colas, exchanges y bindings
+  ms-kafka-admin  (:8095)  -> administra tópicos, configuraciones y consumer groups
 ```
 
-## ¿Qué usa?
+## Componentes
 
-- **Angular**, para construir la página.
-- **MSAL**, la librería de Microsoft para iniciar sesión con **Entra ID**.
+| Carpeta | Puerto | Rol |
+|---|---|---|
+| `/` (backend) | 8081 | API REST de pedidos (CRUD), valida JWT de Entra ID, JPA, productor RabbitMQ y Kafka, consumidores RabbitMQ y DLQ |
+| `ms-auditoria` | 8097 | Consumidor Kafka de `pedidos-eventos` (registro de auditoría) |
+| `ms-reporteria` | 8096 | Consumidor Kafka de `pedidos-eventos`, productor de `pedidos-metricas` |
+| `ms-kafka-admin` | 8095 | Administración Kafka: crear / modificar / eliminar tópicos y configuraciones |
+| `ms-rabbit-admin` | 8099 | Administración RabbitMQ: crear / eliminar colas, exchanges y bindings |
+| `infra/rabbitmq` | 5672-5673 / 15672-15673 | docker-compose del clúster RabbitMQ (2 nodos) |
+| `infra/kafka` | 9092-9094 / UI 8090 | docker-compose de 3 ZooKeeper + 3 brokers + Kafka-UI |
 
-## ¿Cómo funciona el inicio de sesión?
+## RabbitMQ
 
-1. El usuario entra a la página y presiona **Iniciar sesión**.
-2. La página lo lleva a la pantalla de Microsoft, donde escribe su cuenta y contraseña.
-3. Microsoft lo devuelve a la página junto con un **token**, que es como una credencial temporal.
-4. Desde ese momento, cada vez que la página pide o crea pedidos, MSAL agrega ese token automáticamente. El backend lo revisa antes de responder.
-5. Con **Cerrar sesión** se borra la sesión y hay que volver a ingresar.
+- **Exchange topic** `pedidos.topic`: enruta eventos `pedido.creado`, `pedido.actualizado`, `pedido.eliminado`.
+- **Exchange direct** `pedidos.dlx`: Dead Letter Exchange.
+- **3 colas de negocio**, cada una con su **DLQ**:
 
-El inicio de sesión usa el flujo recomendado por Microsoft (**Authorization Code con PKCE**), que evita que el token quede expuesto en la dirección de la página.
+| Cola | Binding | DLQ |
+|---|---|---|
+| `pedidos.notificaciones.queue` | `pedido.*` | `pedidos.notificaciones.dlq` |
+| `pedidos.tickets.queue` | `pedido.creado` | `pedidos.tickets.dlq` |
+| `pedidos.documentos.queue` | `pedido.creado` | `pedidos.documentos.dlq` |
 
-La página principal está protegida: si el usuario no ha iniciado sesión, lo manda primero a Microsoft.
+Si el consumidor falla hace `basicNack(requeue=false)` → el mensaje pasa por `pedidos.dlx` a su DLQ →
+`DeadLetterConsumer` lo registra en el log con cola de origen, motivo e intentos (header `x-death`).
 
-## ¿Qué se puede hacer en la página?
+**Prueba:** crear un pedido cuyo producto contenga la palabra `error` → aparece `[DLQ] Mensaje no entregado` en el log.
 
-- **Ver los pedidos:** al entrar, se muestra la lista de todos los pedidos con su número, cliente, producto, cantidad y estado.
-- **Crear un pedido:** se llena el formulario con cliente, producto y cantidad, y se presiona **Crear**. El pedido aparece en la lista.
+## Kafka
 
-Cuando se crea un pedido, el backend lo guarda y avisa a RabbitMQ. Así se generan, en segundo plano, la notificación al cliente, el ticket y el comprobante, sin que la página tenga que esperar.
+- 3 nodos ZooKeeper (quórum: tolera la caída de 1) y 3 brokers (`replication-factor 3`, `min.insync.replicas 2`).
+- Tópicos `pedidos-eventos` y `pedidos-metricas`: **3 particiones y 3 réplicas** cada uno (+ sus `.DLT`).
+- Productor con `acks=all` e idempotencia; consumer groups independientes en auditoría y reportería.
 
-## ¿Cómo lo ejecuto?
+## Variables de entorno
 
-Necesitas tener **Node.js** instalado.
+| Variable | Ejemplo | Uso |
+|---|---|---|
+| `DB_URL` | `jdbc:postgresql://<host>:5432/pedidos360?sslmode=require` | Base de datos cloud (sin ella usa H2 en memoria) |
+| `DB_USER` / `DB_PASS` | | Credenciales de la BD |
+| `RABBIT_ADDRESSES` | `<ip>:5672,<ip>:5673` | Nodos del clúster RabbitMQ |
+| `RABBIT_USER` / `RABBIT_PASS` | `admin` / `admin123` | |
+| `RABBIT_MGMT_URL` | `http://<ip>:15672` | Consola RabbitMQ (ms-rabbit-admin) |
+| `KAFKA_BOOTSTRAP` | `<ip>:9092,<ip>:9093,<ip>:9094` | Brokers Kafka |
+| `FRONTEND_URL` | `https://<frontend-desplegado>` | Origen CORS permitido |
 
+## Cómo levantar
+
+```bash
+# 1. Infraestructura
+cd infra/rabbitmq && docker compose up -d
+cd ../kafka && docker compose up -d          # Kafka-UI: http://<host>:8090
+
+# 2. Microservicios (cada uno en su carpeta)
+./mvnw clean package
+java -jar target/*.jar
 ```
-npm install
-npx ng serve
+
+## Despliegue en AWS
+
+Ver **[DESPLIEGUE_AWS.md](DESPLIEGUE_AWS.md)** (EC2 + RDS + API Gateway + Amplify) y los scripts en `deploy/`.
+
+## Endpoints principales
+
+**Backend** (`/api/pedidos`, requiere JWT): `GET`, `GET /{id}`, `POST` (scope `Pedidos.Create`), `PUT /{id}`, `DELETE /{id}`
+
+**ms-rabbit-admin** (`/api/rabbit-admin`):
+`GET /nodos` · `GET|POST /colas` · `GET|DELETE /colas/{nombre}` · `DELETE /colas/{nombre}/mensajes` ·
+`GET|POST /exchanges` · `DELETE /exchanges/{nombre}` · `GET|POST|DELETE /bindings`
+
+```json
+POST /api/rabbit-admin/colas      { "nombre": "demo.queue", "deadLetterExchange": "pedidos.dlx", "deadLetterRoutingKey": "demo.dead" }
+POST /api/rabbit-admin/exchanges  { "nombre": "demo.topic", "tipo": "topic" }
+POST /api/rabbit-admin/bindings   { "cola": "demo.queue", "exchange": "demo.topic", "routingKey": "demo.#" }
 ```
 
-Luego abre http://localhost:4200 en el navegador.
+**ms-kafka-admin** (`/api/kafka-admin`):
+`GET /cluster` · `GET|POST /topicos` · `GET|DELETE /topicos/{nombre}` · `PUT /topicos/{nombre}/configuracion` ·
+`PUT /topicos/{nombre}/particiones` · `GET /grupos` · `GET|DELETE /grupos/{grupo}`
 
-El backend tiene que estar encendido en http://localhost:8081 para que la página muestre datos.
-
-## Configuración
-
-Los datos de conexión están en `src/environments/environment.ts`:
-
-- `clientId` y `tenantId`: identifican la aplicación registrada en Entra ID.
-- `redirectUri`: la dirección a la que Microsoft devuelve al usuario después del login.
-- `protectedResourceScopes`: el permiso que se pide para poder crear pedidos.
-- `apiBaseUrl`: la dirección del backend.
-
-## ¿Dónde está cada cosa?
-
-```
-src/app/
-├── app.component.*        Barra superior con los botones de iniciar y cerrar sesión
-├── home/                  Página principal: lista de pedidos y formulario
-├── app.routes.ts          Rutas de la página (la principal está protegida)
-├── msal-config.ts         Configuración de MSAL con Entra ID
-├── msal-guard-config.ts   Protección de la página principal
-└── msal-interceptor-config.ts   Agrega el token a las llamadas al backend
-```
-
-## Autor
+## Autores
 
 Benjamín Aedo

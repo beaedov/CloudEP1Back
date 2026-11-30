@@ -6,12 +6,16 @@ import com.rabbitmq.client.Channel;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.amqp.support.AmqpHeaders;
 import org.springframework.messaging.handler.annotation.Header;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 
 @Component
 public class NotificacionConsumer {
+
+    private static final Logger log = LoggerFactory.getLogger(NotificacionConsumer.class);
 
     @RabbitListener(queues = RabbitMQConfig.NOTIFICACIONES_QUEUE)
     public void procesar(PedidoEvent evento, Channel channel,
@@ -20,11 +24,11 @@ public class NotificacionConsumer {
             if (evento.producto().toLowerCase().contains("error")) {
                 throw new IllegalStateException("Producto inválido");
             }
-            System.out.println("[NOTIFICACION] Aviso enviado a " + evento.cliente()
+            log.info("[NOTIFICACION] Aviso enviado a " + evento.cliente()
                     + " - pedido " + evento.pedidoId() + " " + evento.tipoEvento());
             channel.basicAck(tag, false);               // OK -> se borra de la cola
         } catch (Exception e) {
-            System.out.println("[NOTIFICACION] Falló pedido " + evento.pedidoId() + " -> DLQ");
+            log.warn("[NOTIFICACION] Falló pedido " + evento.pedidoId() + " -> DLQ");
             channel.basicNack(tag, false, false);       // Error -> va a la DLQ
         }
     }

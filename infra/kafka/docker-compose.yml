@@ -21,6 +21,7 @@ services:
       ZOOKEEPER_INIT_LIMIT: 5
       ZOOKEEPER_SYNC_LIMIT: 2
       ZOOKEEPER_SERVERS: zookeeper1:2888:3888;zookeeper2:2888:3888;zookeeper3:2888:3888
+      KAFKA_HEAP_OPTS: "-Xmx256m -Xms256m"
 
   zookeeper2:
     image: confluentinc/cp-zookeeper:7.5.0
@@ -32,6 +33,7 @@ services:
       ZOOKEEPER_INIT_LIMIT: 5
       ZOOKEEPER_SYNC_LIMIT: 2
       ZOOKEEPER_SERVERS: zookeeper1:2888:3888;zookeeper2:2888:3888;zookeeper3:2888:3888
+      KAFKA_HEAP_OPTS: "-Xmx256m -Xms256m"
 
   zookeeper3:
     image: confluentinc/cp-zookeeper:7.5.0
@@ -43,6 +45,7 @@ services:
       ZOOKEEPER_INIT_LIMIT: 5
       ZOOKEEPER_SYNC_LIMIT: 2
       ZOOKEEPER_SERVERS: zookeeper1:2888:3888;zookeeper2:2888:3888;zookeeper3:2888:3888
+      KAFKA_HEAP_OPTS: "-Xmx256m -Xms256m"
 
   # ---------------- Brokers Kafka (3 nodos) ----------------
   # Cada broker tiene 2 listeners:

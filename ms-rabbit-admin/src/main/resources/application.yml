@@ -1,0 +1,21 @@
+server:
+  port: 8099
+
+spring:
+  application:
+    name: ms-rabbit-admin
+  rabbitmq:
+    # Los 2 nodos del clúster: si uno cae, el cliente se conecta al otro
+    addresses: ${RABBIT_ADDRESSES:localhost:5672,localhost:5673}
+    username: ${RABBIT_USER:admin}
+    password: ${RABBIT_PASS:admin123}
+    virtual-host: /
+
+# API HTTP de la consola de administración (para listar colas, exchanges y bindings)
+app:
+  rabbit:
+    management-url: ${RABBIT_MGMT_URL:http://localhost:15672}
+
+logging:
+  level:
+    com.pedidos360: INFO
