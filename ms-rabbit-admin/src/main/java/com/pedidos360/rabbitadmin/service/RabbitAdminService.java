@@ -24,15 +24,8 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
 
-/**
- * Lógica de administración del clúster RabbitMQ.
- *
- *  - Crear / eliminar / purgar colas, exchanges y bindings -> RabbitAdmin (protocolo AMQP)
- *  - Listar colas, exchanges, bindings y nodos            -> API HTTP de la consola (puerto 15672)
- */
 @Service
 public class RabbitAdminService {
-
     private static final Logger log = LoggerFactory.getLogger(RabbitAdminService.class);
     private static final Set<String> TIPOS_VALIDOS = Set.of("direct", "topic", "fanout", "headers");
 
@@ -48,8 +41,6 @@ public class RabbitAdminService {
                 .defaultHeaders(h -> h.setBasicAuth(props.getUsername(), props.getPassword()))
                 .build();
     }
-
-    // ===================== Colas =====================
 
     public Map<String, Object> crearCola(CrearColaRequest req) {
         if (rabbitAdmin.getQueueInfo(req.nombre()) != null) {
@@ -84,7 +75,7 @@ public class RabbitAdminService {
     }
 
     public void eliminarCola(String nombre) {
-        describirCola(nombre); // 404 si no existe
+        describirCola(nombre);
         rabbitAdmin.deleteQueue(nombre);
         log.info("RABBIT-ADMIN | cola eliminada: {}", nombre);
     }
@@ -110,8 +101,6 @@ public class RabbitAdminService {
             return r;
         }).toList();
     }
-
-    // ===================== Exchanges =====================
 
     public void crearExchange(CrearExchangeRequest req) {
         String tipo = req.tipo().toLowerCase();
@@ -145,8 +134,6 @@ public class RabbitAdminService {
                 }).toList();
     }
 
-    // ===================== Bindings =====================
-
     public void crearBinding(BindingRequest req) {
         String rk = req.routingKey() == null ? "" : req.routingKey();
         Binding binding = new Binding(req.cola(), Binding.DestinationType.QUEUE, req.exchange(), rk, null);
@@ -165,7 +152,7 @@ public class RabbitAdminService {
         List<Map<String, Object>> bindings = api.get().uri("/bindings").retrieve()
                 .body(new ParameterizedTypeReference<>() {});
         return bindings.stream()
-                .filter(b -> !String.valueOf(b.get("source")).isEmpty()) // omite el exchange por defecto
+                .filter(b -> !String.valueOf(b.get("source")).isEmpty())
                 .map(b -> {
                     Map<String, Object> r = new LinkedHashMap<>();
                     r.put("exchange", b.get("source"));
@@ -174,8 +161,6 @@ public class RabbitAdminService {
                     return r;
                 }).toList();
     }
-
-    // ===================== Clúster =====================
 
     public List<Map<String, Object>> nodos() {
         List<Map<String, Object>> nodos = api.get().uri("/nodes").retrieve()

@@ -13,10 +13,8 @@ import org.springframework.web.client.RestClientException;
 import java.util.Map;
 import java.util.NoSuchElementException;
 
-/** Traduce los errores de RabbitMQ a códigos HTTP entendibles. */
 @RestControllerAdvice
 public class ManejoErrores {
-
     private static final Logger log = LoggerFactory.getLogger(ManejoErrores.class);
 
     @ExceptionHandler(NoSuchElementException.class)

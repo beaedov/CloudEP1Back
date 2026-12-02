@@ -12,26 +12,9 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 
-/**
- * API de administración de RabbitMQ (base: http://localhost:8099/api/rabbit-admin)
- *
- *  GET    /nodos                    nodos del clúster y su estado
- *  GET    /colas                    listar colas (mensajes, consumidores, argumentos DLX)
- *  GET    /colas/{nombre}           detalle de una cola
- *  POST   /colas                    crear cola (opcional: DLX, routing key de DLX, TTL)
- *  DELETE /colas/{nombre}           eliminar cola
- *  DELETE /colas/{nombre}/mensajes  purgar mensajes de la cola
- *  GET    /exchanges                listar exchanges
- *  POST   /exchanges                crear exchange (direct | topic | fanout | headers)
- *  DELETE /exchanges/{nombre}       eliminar exchange
- *  GET    /bindings                 listar bindings
- *  POST   /bindings                 crear binding  { cola, exchange, routingKey }
- *  DELETE /bindings                 eliminar binding { cola, exchange, routingKey }
- */
 @RestController
 @RequestMapping("/api/rabbit-admin")
 public class RabbitAdminController {
-
     private final RabbitAdminService service;
 
     public RabbitAdminController(RabbitAdminService service) {
@@ -42,8 +25,6 @@ public class RabbitAdminController {
     public List<Map<String, Object>> nodos() {
         return service.nodos();
     }
-
-    // -------- Colas --------
 
     @GetMapping("/colas")
     public List<Map<String, Object>> listarColas() {
@@ -71,8 +52,6 @@ public class RabbitAdminController {
         return Map.of("cola", nombre, "mensajesEliminados", service.purgarCola(nombre));
     }
 
-    // -------- Exchanges --------
-
     @GetMapping("/exchanges")
     public List<Map<String, Object>> listarExchanges() {
         return service.listarExchanges();
@@ -90,8 +69,6 @@ public class RabbitAdminController {
         service.eliminarExchange(nombre);
         return ResponseEntity.noContent().build();
     }
-
-    // -------- Bindings --------
 
     @GetMapping("/bindings")
     public List<Map<String, Object>> listarBindings() {

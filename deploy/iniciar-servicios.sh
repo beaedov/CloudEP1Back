@@ -1,9 +1,4 @@
 #!/bin/bash
-# =====================================================================
-# Compila y levanta los 5 microservicios en segundo plano.
-# Lee las variables de deploy/.env (copiar desde deploy/.env.example).
-# Logs en deploy/logs/<servicio>.log
-# =====================================================================
 set -e
 cd "$(dirname "$0")/.."
 RAIZ=$(pwd)

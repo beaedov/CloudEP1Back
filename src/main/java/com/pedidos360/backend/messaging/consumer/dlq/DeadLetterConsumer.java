@@ -12,17 +12,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Consumidor de las Dead Letter Queues.
- *
- * Cuando un consumidor de negocio rechaza un mensaje (basicNack con requeue=false),
- * RabbitMQ lo redirige por el exchange direct "pedidos.dlx" a la DLQ correspondiente.
- * Este componente lee las 3 DLQ y deja un registro (log) de cada mensaje no entregado:
- * cola de origen, motivo, cantidad de intentos y contenido, para poder auditarlo o reprocesarlo.
- */
 @Component
 public class DeadLetterConsumer {
-
     private static final Logger log = LoggerFactory.getLogger(DeadLetterConsumer.class);
 
     @RabbitListener(queues = {
@@ -35,7 +26,6 @@ public class DeadLetterConsumer {
         String dlq = props.getConsumerQueue();
         String cuerpo = new String(mensaje.getBody(), StandardCharsets.UTF_8);
 
-        // RabbitMQ agrega el header x-death con la historia del mensaje muerto
         String colaOrigen = "desconocida";
         String motivo = "desconocido";
         Object intentos = 1;
